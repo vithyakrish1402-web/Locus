@@ -16,6 +16,7 @@ import {
   saveAlignment,
 } from './utils/landmarkAnchorEngine';
 import { buildArLandmarks } from './arLandmarks';
+import { findTargetBuilding } from './utils/arTags';
 import ARLandmarkLayer from './components/ARLandmarkLayer';
 import { GPS_HEADING_SPEED_MPS } from './LiveLocationMarker';
 import { useArPosition } from './hooks/useArPosition';
@@ -25,7 +26,7 @@ import ARRoadLine from './components/ARRoadLine';
 import { buildRoadRibbon, buildRoadStrip, remainingPath, remainingRouteSamples } from './utils/arRoadLine';
 import { formatMetres, relativeClock, compassPoint, HERE_METRES } from './utils/direction';
 import { directionLabel, distanceLabel, walkLabel } from './copy/place';
-import { AR_ALIGN, AR_NOTICES, AR_READOUT } from './copy/arScan';
+import { AR_ALIGN, AR_FOCUS, AR_NOTICES, AR_READOUT } from './copy/arScan';
 import ArNotice from './components/ar/ArNotice';
 import { useCameraDarkness } from './hooks/useCameraDarkness';
 import { cameraQuaternion, projectGroundPoint } from './utils/arCamera';
@@ -96,7 +97,7 @@ const sessionStore = () => {
 // explainer stops showing).
 // onChooseTarget: aims AR Scan somewhere else, from its target picker; meetingPoint: the
 // group's meeting point, offered first among the picker's places.
-const ARCompass = ({ target, liveLocation: sharedLocation, speedMps = 0, squadMembers = [], buildings = [], selfUid = null, routePath = null, fidelity = 'standard', overrides, onClose, onCameraStarted, onChooseTarget = null, meetingPoint = null }) => {
+const ARCompass = ({ target, liveLocation: sharedLocation, speedMps = 0, squadMembers = [], buildings = [], selfUid = null, routePath = null, fidelity = 'standard', overrides, onClose, onCameraStarted, onChooseTarget = null, meetingPoint = null, focusMode = false, onLeaveFocus = null }) => {
   const videoRef = useRef(null);
   const [cameraError, setCameraError] = useState(false);
   // The camera's picture is shown only once it is playing (its first frame has arrived).
@@ -269,13 +270,13 @@ const ARCompass = ({ target, liveLocation: sharedLocation, speedMps = 0, squadMe
   // The Landmark Anchor Engine's inputs. Landmarks: the buildings (arLandmarks.js), squad
   // members with a fix (not this phone's user), and the destination, id 'target': anchored
   // like its building when it is one, at chest height for a member, on the ground
-  // otherwise (a Rally Point, where the road ends). Ambient ones only when tags are on.
+  // otherwise (a Rally Point, where the road ends). Ambient ones only when tags are on, and
+  // not in focus mode (App's isArFocused: AR Scan aimed at a building), where the building
+  // is the only tag until its tag is tapped (onLeaveFocus).
   const buildingLandmarks = useMemo(() => buildArLandmarks(buildings), [buildings]);
-  const showAmbient = features.tags !== 'off';
+  const showAmbient = features.tags !== 'off' && !focusMode;
   const landmarks = useMemo(() => {
-    const targetBuilding = target
-      ? buildingLandmarks.find((b) => b.name === target.name && calculateDistance(b.lat, b.lng, target.lat, target.lng) < 100)
-      : null;
+    const targetBuilding = findTargetBuilding(target, buildingLandmarks);
     const isTargetMember = (m) => Boolean(target && (target.memberUid ? m.uid === target.memberUid : target.memberId && m.id === target.memberId));
     const list = !showAmbient ? [] : [
       ...squadMembers
@@ -464,9 +465,12 @@ const ARCompass = ({ target, liveLocation: sharedLocation, speedMps = 0, squadMe
       />
 
       {/* Floating tags, anchored on the real buildings by the Landmark Anchor Engine.
-          Above the arrow ring, below nothing tappable (they take no touches). */}
-      <div data-testid="ar-labels" data-too-dark={tooDark || undefined} className={`absolute inset-0 overflow-hidden pointer-events-none z-[25] ${tooDark ? 'invisible' : ''}`} aria-hidden="true">
-        <ARLandmarkLayer landmarks={landmarks} position={enginePosition} view={engineView} frameRef={landmarkFrameRef} />
+          Above the arrow ring, below nothing tappable. They take no touches, except the
+          building's own tag in focus mode (tap it to see every tag again); each tag hides
+          itself from screen readers unless it is that button. */}
+      <div data-testid="ar-labels" data-too-dark={tooDark || undefined} className={`absolute inset-0 overflow-hidden pointer-events-none z-[25] ${tooDark ? 'invisible' : ''}`}>
+        <ARLandmarkLayer landmarks={landmarks} position={enginePosition} view={engineView} frameRef={landmarkFrameRef}
+          onTargetPress={focusMode ? onLeaveFocus : null} targetPressLabel={target ? AR_FOCUS.showAll(target.name) : ''} />
       </div>
 
       {/* Debug overlay (long-press AR_TRACKER): the numbers to tune on a real walk.

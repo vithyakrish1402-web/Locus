@@ -18,8 +18,9 @@ const cancelWake = (wake) => {
 //
 // `landmarks` and `position` go to setLandmarks/setPosition; `view` is frame()'s input
 // ({ q, hFovDeg, width, height, targetId }). `frameRef.current` always holds the latest
-// frame, for ALIGN and the debug overlay.
-const ARLandmarkLayer = ({ landmarks, position, view, frameRef }) => {
+// frame, for ALIGN and the debug overlay. `onTargetPress` (focus mode only) makes the
+// destination's tag, and only that tag, a button named `targetPressLabel`.
+const ARLandmarkLayer = ({ landmarks, position, view, frameRef, onTargetPress = null, targetPressLabel = '' }) => {
   const engineRef = useRef(null);
   engineRef.current ??= new LandmarkAnchorEngine();
   const viewRef = useRef(view);
@@ -66,6 +67,8 @@ const ARLandmarkLayer = ({ landmarks, position, view, frameRef }) => {
       opacity={t.opacity}
       scale={t.scale}
       tickPx={t.tickPx}
+      onPress={t.kind === 'target' ? onTargetPress : null}
+      pressLabel={targetPressLabel}
     />
   ));
 };

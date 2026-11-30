@@ -19,7 +19,18 @@ import { initialsOf } from './ui/initials';
 // One line, about 24 px tall, as the engine's layout measures it (TAG_LABEL_HEIGHT_PX,
 // TAG_CHAR_PX in utils/landmarkAnchorEngine.js): a taller plate would overlap its neighbours,
 // because the engine plans every label's room from those sizes.
-const ARTag = ({ name, distance, distanceText, x, y, variant, edge = null, focused = false, occluded = false, opacity = 1, scale = 1, tickPx = 12 }) => {
+//
+// `onPress` (AR Scan focus mode, the destination's tag only) makes the tag a button named
+// `pressLabel`, the one thing in the tag layer that takes a touch; its touch area reaches
+// TAG_TOUCH_SLOP_PX past the plate, so the small label is still easy to hit. Every other
+// tag stays hidden from screen readers and lets touches through to the camera view.
+
+// How far the pressable tag's touch area reaches past its plate, in CSS pixels: the plate
+// is 24 px tall, and 10 px above and below brings it to about 44 px, the usual least
+// touch size.
+const TAG_TOUCH_SLOP_PX = 10;
+
+const ARTag = ({ name, distance, distanceText, x, y, variant, edge = null, focused = false, occluded = false, opacity = 1, scale = 1, tickPx = 12, onPress = null, pressLabel = '' }) => {
   const isTarget = variant === 'target';
   const Arrow = edge === 'left' ? ChevronLeft : ChevronRight;
   const arrowClass = `shrink-0 ${isTarget ? 'text-accent' : 'text-text-secondary'}`;
@@ -28,19 +39,24 @@ const ARTag = ({ name, distance, distanceText, x, y, variant, edge = null, focus
     : isTarget
       ? <MapPin size={13} className="shrink-0 text-accent" aria-hidden="true" />
       : <Building2 size={12} className="shrink-0 text-text-secondary" aria-hidden="true" />;
+  const Root = onPress ? 'button' : 'div';
+  const press = onPress
+    ? { type: 'button', onClick: onPress, 'aria-label': pressLabel, 'data-pressable': true }
+    : { 'aria-hidden': true };
   return (
-    <div
+    <Root
+      {...press}
       data-testid="ar-tag"
       data-variant={variant}
       data-edge={edge || undefined}
       data-focused={focused || undefined}
       data-occluded={occluded || undefined}
-      className="absolute flex flex-col items-center -translate-x-1/2 -translate-y-full font-ui"
+      className={`absolute flex flex-col items-center -translate-x-1/2 -translate-y-full font-ui ${onPress ? 'pointer-events-auto cursor-pointer p-0 bg-transparent border-0' : ''}`}
       style={{ left: `${x}%`, top: `${y}%`, zIndex: isTarget ? 3 : focused ? 2 : 1, opacity }}
     >
       <div className="flex flex-col items-center origin-bottom" style={scale !== 1 ? { transform: `scale(${scale})` } : undefined}>
         <div
-          className={`ar-plate flex items-center gap-1.5 px-2.5 h-6 rounded-full max-w-[40vw] text-text ${
+          className={`relative ar-plate flex items-center gap-1.5 px-2.5 h-6 rounded-full max-w-[40vw] text-text ${
             isTarget
               ? 'border-2 border-accent shadow-[var(--shadow-2)]'
               : focused
@@ -55,6 +71,7 @@ const ARTag = ({ name, distance, distanceText, x, y, variant, edge = null, focus
             {distanceText ?? formatArDistance(distance)}
           </span>
           {edge === 'right' && <Arrow size={12} className={arrowClass} aria-hidden="true" />}
+          {onPress && <span className="absolute" style={{ inset: -TAG_TOUCH_SLOP_PX }} aria-hidden="true" />}
         </div>
       </div>
       {/* An edge tag keeps the tick's space (the layout counts it) but doesn't draw it. The
@@ -67,7 +84,7 @@ const ARTag = ({ name, distance, distanceText, x, y, variant, edge = null, focus
           />
         )}
       </div>
-    </div>
+    </Root>
   );
 };
 

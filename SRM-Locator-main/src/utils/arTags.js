@@ -92,3 +92,34 @@ export const projectPoint = ({
   if (x === null) return null;
   return { distance, x, y: screenYFor(haversineMeters(origin, { lat, lng })) * screenHeight };
 };
+
+// --- AR Scan focus mode ---------------------------------------------------------------
+// A building AR Scan is aimed at is "focused": only its tag shows, and it gets a road line
+// of its own (arRoutePathFor's selectedPlace). Tapping that tag leaves focus mode.
+
+// How far a target may sit from the building of the same name and still be that building,
+// in metres. The rule ARCompass already used to anchor a target on its building: every AR
+// entry point copies the building's own spot, so 100 m only absorbs a moved or re-added
+// place. (Stage 3 makes this matching more forgiving.)
+export const TARGET_BUILDING_MATCH_M = 100;
+
+/**
+ * The building `target` is, from `buildings` (any list of { name, lat, lng }), or null:
+ * same name and within TARGET_BUILDING_MATCH_M. Never a group member.
+ */
+export const findTargetBuilding = (target, buildings) => {
+  if (!target || target.memberUid || target.memberId || !Array.isArray(buildings)) return null;
+  if (!Number.isFinite(target.lat) || !Number.isFinite(target.lng)) return null;
+  return buildings.find((b) => b && b.name === target.name
+    && Number.isFinite(b.lat) && Number.isFinite(b.lng)
+    && calculateDistanceMeters(b.lat, b.lng, target.lat, target.lng) < TARGET_BUILDING_MATCH_M) ?? null;
+};
+
+/**
+ * Whether AR Scan is in focus mode: aimed at a building (any of AR Scan's three ways in:
+ * the building list, the place card, the Finding picker), and the user hasn't tapped its
+ * tag to see everything again. `releasedFor` is the target the tag was tapped for: the
+ * same object, so choosing the building again (a new target object) focuses it again.
+ */
+export const isArFocused = (target, buildings, releasedFor = null) =>
+  Boolean(target) && target !== releasedFor && findTargetBuilding(target, buildings) !== null;

@@ -23,6 +23,12 @@ export const AR_PICKER = {
   nothing: (query) => `Nothing called "${query}"`,
 };
 
+// Focus mode: aimed at a building, AR Scan shows only its tag. The tag is then a button
+// (this is its screen-reader name); tapping it shows every tag again.
+export const AR_FOCUS = {
+  showAll: (name) => `Showing only ${name}. Show all places`,
+};
+
 // The readout at the bottom of AR Scan: how far, which way, and the walk (only along a
 // real route). The direction and walk words are the place card's (copy/place.js).
 export const AR_READOUT = {

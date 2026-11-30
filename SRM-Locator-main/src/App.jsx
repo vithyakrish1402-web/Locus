@@ -97,8 +97,8 @@ import { NOTICES, OS_NOTICES } from './copy/notices';
 import { AUTH_PROBLEMS, CREATE_ACCOUNT, LOBBY, NAME_NEEDED, NOT_APPROVED, RESET, RESUME, SIGN_IN, WAITING, YOURE_IN, firstNameOf } from './copy/access';
 import { authProblem } from './utils/authProblems';
 import ARCompass from './ARCompass';
-import { arTargetForMember, followArTarget } from './utils/arTags';
-import { arRoutePathFor } from './utils/arRoadLine';
+import { arTargetForMember, followArTarget, isArFocused } from './utils/arTags';
+import { arRoutePathFor, arSelectedPlaceFor } from './utils/arRoadLine';
 import { useDeviceHeading } from './hooks/useDeviceHeading';
 import { DEFAULT_AR_FEATURE_OVERRIDES } from './utils/arFeatures';
 
@@ -619,6 +619,9 @@ const App = () => {
   // A keyboard hidden with Back leaves its field focused, which can bring it back: let go of it.
   useBlurOnKeyboardHide();
   const [arTarget, setArTarget] = useState(null);
+  // AR Scan's focus mode (utils/arTags.js isArFocused): the target whose tag was tapped to
+  // show every tag again. Choosing a place again makes a new target, which is focused again.
+  const [arReleasedFor, setArReleasedFor] = useState(null);
   // Back closes AR Scan (its permission screen and camera explainer too) and leaves the map
   // showing; it claims the press only while AR Scan is open, so Back means what it always did
   // everywhere else.
@@ -2858,6 +2861,18 @@ const App = () => {
     liveLocation,
     activeWaypoint: personalTarget,
   });
+  // AR Scan's third road source (focus mode): the building AR Scan is focused on, looked up
+  // by the same hook and throttle (DRIFT_THRESHOLD_M / RECOMPUTE_INTERVAL_MS), from the moment
+  // it is chosen until its tag is tapped or AR Scan closes; never your own destination or the
+  // meeting point (arSelectedPlaceFor), so nothing changes for them.
+  const arBuildings = useMemo(() => campusPlaces.filter(b => !isGrounds(b)), [campusPlaces]);
+  const arFocused = isArFocused(arTarget, arBuildings, arReleasedFor);
+  const arSelectedPlace = arSelectedPlaceFor(arTarget, { focused: arFocused, personalTarget, activeWaypoint });
+  const arPlaceRoute = useWalkingRoute({
+    engine: 'leaflet',
+    liveLocation,
+    activeWaypoint: arSelectedPlace,
+  });
   const shownRoute = (isNavigatingMode && navigationController.activeRoute)
     ? navigationController.activeRoute
     : personalTarget
@@ -4427,9 +4442,11 @@ const App = () => {
           liveLocation={liveLocation}
           speedMps={liveSpeed}
           squadMembers={users.filter(u => !blockedUserIds.includes(u.id))}
-          buildings={campusPlaces.filter(b => !isGrounds(b))}
+          buildings={arBuildings}
           selfUid={user?.uid ?? null}
-          routePath={arRoutePathFor(arTarget, { personalTarget, personalRoute, activeWaypoint, walkingRoute })}
+          routePath={arRoutePathFor(arTarget, { personalTarget, personalRoute, activeWaypoint, walkingRoute, selectedPlace: arSelectedPlace, selectedRoute: arPlaceRoute })}
+          focusMode={arFocused}
+          onLeaveFocus={() => setArReleasedFor(arTarget)}
           fidelity={sysConfig.arFidelity}
           overrides={sysConfig.arFeatureOverrides}
           onClose={() => setArTarget(null)}

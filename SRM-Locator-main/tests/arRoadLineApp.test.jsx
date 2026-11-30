@@ -128,7 +128,6 @@ afterEach(() => {
 const HERE = { lat: 12.8230, lng: 80.0440 };
 const north = (m, east = 0) => ({ lat: HERE.lat + m / 111320, lng: HERE.lng + east / (111320 * Math.cos((HERE.lat * Math.PI) / 180)) });
 const RALLY = { ...north(120), name: 'RALLY_ALPHA' };
-const tabBar = () => within(screen.getByRole('navigation', { name: 'Main' }));
 const roadLine = () => screen.queryByTestId('ar-road-line');
 
 // The OSRM answer: north 60 m, a jog east, then on to the Rally Point.
