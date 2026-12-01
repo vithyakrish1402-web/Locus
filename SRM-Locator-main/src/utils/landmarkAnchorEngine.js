@@ -35,6 +35,12 @@ export const PHONE_HEIGHT_M = AR_CAMERA_HEIGHT_M;
 export const DEFAULT_BUILDING_HEIGHT_M = 15;
 // A squad member's tag is anchored as if they were a "building" this tall.
 export const PERSON_HEIGHT_M = 1.7;
+// AR Scan's destination when it is a place AR Scan knows nothing about (not a campus
+// building it can match, not a person, not the meeting point): taken to be a one-storey
+// thing this tall, so its tag sits about at eye level (HEIGHT_ANCHOR_RATIO of 3 m is 1.8 m)
+// rather than on the ground, where it used to fall. Assumption: such a place is a gate, a
+// stall or a small building, seen from a distance. (campus)
+export const UNKNOWN_PLACE_HEIGHT_M = 3;
 // The tag points at this fraction of a building's height. (campus)
 export const HEIGHT_ANCHOR_RATIO = 0.6;
 // Tag easing: the time constant of each tag's glide to its new spot, in ms (time-based,
@@ -154,6 +160,129 @@ export const toCameraFrame = (q, east, north, up) => {
 
 // ---------------------------------------------------------------------------------------
 // Geometry per landmark
+
+/**
+ * How tall AR Scan's destination is taken to be, in metres: its building's height (or the
+ * default) when it is a known building, a person's for a member, 0 `onGround` (the meeting
+ * point: its tag sits where its road ends), else UNKNOWN_PLACE_HEIGHT_M. Roads lead only to
+ * buildings and the meeting point, so every road's end is covered.
+ */
+export const targetHeightM = ({ building = null, member = false, onGround = false } = {}) => {
+  if (building) return building.heightM ?? DEFAULT_BUILDING_HEIGHT_M;
+  if (member) return PERSON_HEIGHT_M;
+  if (onGround) return 0;
+  return UNKNOWN_PLACE_HEIGHT_M;
+};
+
+// --- Aiming at the outline (Stage 3). A building with a valid outline (an OSM footprint,
+// srmDatabase.js) gets its tag on the wall facing you: where the line from the phone to the
+// building's centre first meets the outline. Same direction as the centre, so the tag stays
+// in the middle of the building as you see it, but at the wall's distance, which is what
+// the camera shows, instead of the centre point's, which on a big building is tens of
+// metres behind that wall (so the tag sat too low). Not simply the outline's nearest point:
+// close to a big building that is a corner well off to one side (33 m away and 23 deg off
+// the centre for UNIVERSITY BUILDING from 80 m south-east), which put the tag off-screen
+// while the building filled the view. A building marked with an entrance (arLandmarks.js)
+// keeps the entrance; a pin-only building keeps its pin.
+//
+// How far an outline may be from its building's pin and still be trusted, in metres. Every
+// campus pin today lies inside its own outline (checked 2026-12-01), so this only lets
+// through a pin placed a little off a wall; an outline further away is taken to be wrong
+// data and ignored (the centre point is used).
+export const OUTLINE_MAX_PIN_GAP_M = 10;
+
+const R_EARTH_M = 6371e3;
+// A point `x` metres east and `y` metres north of `origin`, back as { lat, lng }.
+const fromLocalMeters = (origin, { x, y }) => ({
+  lat: origin.lat + deg(y / R_EARTH_M),
+  lng: origin.lng + deg(x / (R_EARTH_M * Math.cos(rad(origin.lat)))),
+});
+const outlinePoints = (footprint) =>
+  (Array.isArray(footprint)
+    ? footprint.filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])).map(([lat, lng]) => ({ lat, lng }))
+    : []);
+
+/**
+ * Where `outline` ([[lat, lng], ...], closed or not) passes nearest `from`: { lat, lng,
+ * distanceM, inside } (inside: `from` is within the outline, so every wall is equally "the
+ * one facing you"), or null for an outline of fewer than three usable points.
+ */
+export const nearestOutlinePoint = (from, outline) => {
+  const pts = outlinePoints(outline);
+  if (!from || pts.length < 3) return null;
+  const local = pts.map((p) => toLocalMeters(from, p));
+  let inside = false;
+  let best = null;
+  for (let i = 0, j = local.length - 1; i < local.length; j = i++) {
+    const a = local[i];
+    const b = local[j];
+    // Ray cast from `from` (the local origin), eastwards.
+    if ((a.y > 0) !== (b.y > 0) && 0 < ((b.x - a.x) * -a.y) / (b.y - a.y) + a.x) inside = !inside;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 > 0 ? clamp((-a.x * dx - a.y * dy) / len2, 0, 1) : 0;
+    const p = { x: a.x + t * dx, y: a.y + t * dy };
+    const d = Math.hypot(p.x, p.y);
+    if (!best || d < best.d) best = { p, d };
+  }
+  return { ...fromLocalMeters(from, best.p), distanceM: best.d, inside };
+};
+
+/**
+ * Where the straight line from `from` to `to` first crosses `outline`: { lat, lng,
+ * distanceM }, or null when it doesn't cross it (or the outline has fewer than three usable
+ * points).
+ */
+export const outlineCrossingToward = (from, to, outline) => {
+  const pts = outlinePoints(outline);
+  if (!from || !to || pts.length < 3) return null;
+  const local = pts.map((p) => toLocalMeters(from, p));
+  const end = toLocalMeters(from, to);
+  let bestT = Infinity;
+  for (let i = 0, j = local.length - 1; i < local.length; j = i++) {
+    const a = local[j];
+    const e = { x: local[i].x - a.x, y: local[i].y - a.y };
+    // Solve t * end = a + u * e, for t and u in [0, 1].
+    const den = end.x * e.y - end.y * e.x;
+    if (Math.abs(den) < 1e-9) continue; // parallel
+    const t = (a.x * e.y - a.y * e.x) / den;
+    const u = (a.x * end.y - a.y * end.x) / den;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1 && t < bestT) bestT = t;
+  }
+  if (!Number.isFinite(bestT)) return null;
+  const p = { x: bestT * end.x, y: bestT * end.y };
+  return { ...fromLocalMeters(from, p), distanceM: Math.hypot(p.x, p.y) };
+};
+
+/**
+ * `footprint` when it can be trusted to place `building`'s tag: three or more usable
+ * points, and the building's own pin inside it or within OUTLINE_MAX_PIN_GAP_M of it.
+ * Otherwise null, and the tag stays on the pin.
+ */
+export const usableOutline = (building, footprint) => {
+  if (!building || !Number.isFinite(building.lat) || !Number.isFinite(building.lng)) return null;
+  const near = nearestOutlinePoint(building, footprint);
+  if (!near) return null;
+  return near.inside || near.distanceM <= OUTLINE_MAX_PIN_GAP_M ? footprint : null;
+};
+
+/**
+ * Where a landmark's tag is anchored, seen from `from`: on the wall facing you (where the
+ * line to its centre first crosses its outline) when it has a usable outline (`outline`,
+ * see usableOutline) and the phone is outside it; otherwise its own point (its pin, or its
+ * entrance). { lat, lng, onOutline }.
+ */
+export const anchorPointFor = (from, landmark) => {
+  if (landmark.outline) {
+    const near = nearestOutlinePoint(from, landmark.outline);
+    // Standing inside the building, no wall is "the" one in view: the centre is the honest
+    // answer. So is a pin just outside its outline that the line never crosses.
+    const wall = near && !near.inside ? outlineCrossingToward(from, landmark, landmark.outline) : null;
+    if (wall) return { lat: wall.lat, lng: wall.lng, onOutline: true };
+  }
+  return { lat: landmark.lat, lng: landmark.lng, onOutline: false };
+};
 
 // Half the angle a landmark spans from `origin`, in degrees: from its footprint (each
 // corner's bearing against the centre's) when it has one, else DEFAULT_HALF_WIDTH_M.
@@ -364,7 +493,8 @@ export const saveAlignment = (storage, alignment) => {
  * Usage: setLandmarks(list) whenever the list changes; setPosition(fix) on each fix;
  * frame(view) on each animation frame. Landmarks are [{ id, kind ('building' | 'member'
  * | 'target'), name, lat, lng, heightM (null: the default for its kind),
- * anchorOffsetM ({ east, north } or null), footprint, building (a 'target' that is a
+ * anchorOffsetM ({ east, north } or null), footprint, outline (usableOutline: the tag goes
+ * on the wall facing you), building (a 'target' that is a
  * building, so ALIGN can use it) }].
  *
  * frame({ q, hFovDeg, width, height, nowMs, targetId }) takes the camera orientation
@@ -374,7 +504,7 @@ export const saveAlignment = (storage, alignment) => {
  * hFovDeg, vFovDeg, headingDeg, pitchDeg, rollDeg }, where each tag is
  *   { id, kind, building, name, distanceM, distanceText, bearingDeg, screenX, screenY, visible,
  *     offscreenSide ('left' | 'right' | null), scale, opacity, occluded, priority,
- *     focused, labelName, row, tickPx, camAzDeg, camElDeg }
+ *     focused, labelName, row, tickPx, camAzDeg, camElDeg, onOutline }
  * in drawing order (`priority` rises toward the top). screenX/screenY are the eased
  * pixel position of the point the tag's tick touches (its label centred above it).
  * `settled` is false while any tag is still gliding, and `pendingMs` (or null) when a
@@ -410,13 +540,19 @@ export class LandmarkAnchorEngine {
     const cached = this.geometry.get(l.id);
     if (cached && cached.lat === l.lat && cached.lng === l.lng) return cached;
     const o = this.anchorOrigin;
-    const { x: east, y: north } = toLocalMeters(o, l);
+    // The tag's own point: the wall facing you, for an outlined building (anchorPointFor). The
+    // distance shown, the range and the size stay measured to the building's centre, as
+    // the readout's distance is, so the two never disagree.
+    const anchor = anchorPointFor(o, l);
+    const { x: east, y: north } = toLocalMeters(o, anchor);
     const distanceM = calculateDistanceMeters(o.lat, o.lng, l.lat, l.lng);
     const g = {
       lat: l.lat,
       lng: l.lng,
       east: east + (l.anchorOffsetM?.east ?? 0),
       north: north + (l.anchorOffsetM?.north ?? 0),
+      anchorDistanceM: Math.max(Math.hypot(east, north), 1),
+      onOutline: anchor.onOutline,
       distanceM,
       bearingDeg: calculateBearing(o.lat, o.lng, l.lat, l.lng),
       halfWidthDeg: angularHalfWidth(o, l, distanceM),
@@ -470,8 +606,10 @@ export class LandmarkAnchorEngine {
         distanceText: formatArDistance(g.distanceM),
         bearingDeg: g.bearingDeg,
         halfWidthDeg: g.halfWidthDeg,
-        topElDeg: deg(Math.atan2(heightM - PHONE_HEIGHT_M, g.distanceM)),
-        anchorElDeg: deg(Math.atan2(anchorUp, g.distanceM)),
+        // Measured to the tag's own point (the wall, for an outlined building), as drawn.
+        topElDeg: deg(Math.atan2(heightM - PHONE_HEIGHT_M, g.anchorDistanceM)),
+        anchorElDeg: deg(Math.atan2(anchorUp, g.anchorDistanceM)),
+        onOutline: g.onOutline,
         x,
         y,
         visible,
@@ -549,6 +687,7 @@ export class LandmarkAnchorEngine {
         tickPx: s.tickPx,
         camAzDeg: t.camAzDeg,
         camElDeg: t.camElDeg,
+        onOutline: t.onOutline,
       };
     });
     this.shown = next;
