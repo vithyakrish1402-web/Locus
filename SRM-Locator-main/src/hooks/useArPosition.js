@@ -24,11 +24,12 @@ export function useArPosition(fallback) {
     filterRef.current = createPositionFilter();
     const id = geo.watchPosition(
       (fix) => {
-        const { latitude, longitude, accuracy } = fix.coords;
+        const { latitude, longitude, accuracy, speed } = fix.coords;
         const { accepted, position } = filterRef.current.update({
           lat: latitude,
           lng: longitude,
           accuracy,
+          speed,
           timestamp: fix.timestamp || Date.now(),
         });
         setState((prev) => ({

@@ -97,22 +97,50 @@ export const projectPoint = ({
 // A building AR Scan is aimed at is "focused": only its tag shows, and it gets a road line
 // of its own (arRoutePathFor's selectedPlace). Tapping that tag leaves focus mode.
 
-// How far a target may sit from the building of the same name and still be that building,
-// in metres. The rule ARCompass already used to anchor a target on its building: every AR
-// entry point copies the building's own spot, so 100 m only absorbs a moved or re-added
-// place. (Stage 3 makes this matching more forgiving.)
+// How far a target may sit from a building of the same name (once both are normalised,
+// normalisePlaceName) and still be that building, in metres, when the target carries no
+// place id. Every AR entry point copies the building's own spot, so 100 m only absorbs a
+// moved or re-added place.
 export const TARGET_BUILDING_MATCH_M = 100;
 
 /**
- * The building `target` is, from `buildings` (any list of { name, lat, lng }), or null:
- * same name and within TARGET_BUILDING_MATCH_M. Never a group member.
+ * A place name reduced to what identifies it: upper case, letters and digits only. So
+ * "C.V. Raman Block", "C V RAMAN BLOCK" and "c v raman  block" are the same name.
+ */
+export const normalisePlaceName = (name) => String(name ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, '');
+
+// A building's own id: `placeId` on an AR landmark (arLandmarks.js), `id` on a campus place.
+const placeIdOf = (b) => b.placeId ?? b.id;
+
+/**
+ * The building `target` is, from `buildings` (campus places, or AR landmarks), or null.
+ * First by the place id the target carries (`placeId`: the three AR entry points set it),
+ * which needs no name or distance at all; otherwise the same normalised name within
+ * TARGET_BUILDING_MATCH_M, the nearest if several. Never a group member. A place that
+ * merely stands near a building is not taken to be it: a meeting point dropped beside a
+ * building stays a meeting point.
  */
 export const findTargetBuilding = (target, buildings) => {
   if (!target || target.memberUid || target.memberId || !Array.isArray(buildings)) return null;
   if (!Number.isFinite(target.lat) || !Number.isFinite(target.lng)) return null;
-  return buildings.find((b) => b && b.name === target.name
-    && Number.isFinite(b.lat) && Number.isFinite(b.lng)
-    && calculateDistanceMeters(b.lat, b.lng, target.lat, target.lng) < TARGET_BUILDING_MATCH_M) ?? null;
+  const located = buildings.filter((b) => b && Number.isFinite(b.lat) && Number.isFinite(b.lng));
+  if (target.placeId !== undefined && target.placeId !== null) {
+    const byId = located.find((b) => placeIdOf(b) === target.placeId);
+    if (byId) return byId;
+  }
+  const name = normalisePlaceName(target.name);
+  if (!name) return null;
+  let best = null;
+  let bestM = TARGET_BUILDING_MATCH_M;
+  for (const b of located) {
+    if (normalisePlaceName(b.name) !== name) continue;
+    const m = calculateDistanceMeters(b.lat, b.lng, target.lat, target.lng);
+    if (m < bestM) {
+      best = b;
+      bestM = m;
+    }
+  }
+  return best;
 };
 
 /**

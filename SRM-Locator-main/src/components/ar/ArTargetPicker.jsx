@@ -43,7 +43,7 @@ export default function ArTargetPicker({ open, onClose, me, target, members, bui
       : []),
     ...buildings
       .filter((b) => Number.isFinite(b.lat) && Number.isFinite(b.lng) && matches(b.name))
-      .map((b) => ({ key: `building-${b.id}`, kind: 'building', name: b.name, target: { lat: b.lat, lng: b.lng, name: b.name }, d: near(me, b) }))
+      .map((b) => ({ key: `building-${b.id}`, kind: 'building', name: b.name, target: { lat: b.lat, lng: b.lng, name: b.name, placeId: b.id }, d: near(me, b) }))
       .sort((a, b) => a.d - b.d),
   ];
 
