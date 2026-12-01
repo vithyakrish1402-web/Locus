@@ -49,7 +49,7 @@ const RALLY = { name: 'RALLY_ALPHA', ...north(120) };
 const ROUTE = [HERE, north(60), north(60, 5), north(120)];
 
 const compass = ({ fidelity = 'realistic', routePath = ROUTE, where = HERE } = {}) => (
-  <ARCompass target={RALLY} liveLocation={where} routePath={routePath} fidelity={fidelity} onClose={() => {}} />
+  <ARCompass target={RALLY} meetingPoint={RALLY} liveLocation={where} routePath={routePath} fidelity={fidelity} onClose={() => {}} />
 );
 // A compass reading; with `beta` and `gamma`, the phone's tilt too.
 const face = (alpha, beta, gamma) => {

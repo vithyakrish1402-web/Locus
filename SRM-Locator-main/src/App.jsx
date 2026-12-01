@@ -2731,7 +2731,7 @@ const App = () => {
 
   const openDirectoryBuilding = useStableAction(handleBuildingTap);
   const navigateDirectoryBuilding = useStableAction(handleWaypointSelect);
-  const scanDirectoryBuilding = useStableAction(building => setArTarget({ lat: building.lat, lng: building.lng, name: building.name }));
+  const scanDirectoryBuilding = useStableAction(building => setArTarget({ lat: building.lat, lng: building.lng, name: building.name, placeId: building.id }));
 
   // Keep routeStart synchronized when live GPS location updates
   useEffect(() => {
@@ -4142,7 +4142,7 @@ const App = () => {
               place={selectedItem}
               onClose={() => setSelectedItem(null)}
               onNavigate={() => onCardNavigate(selectedItem)}
-              onArScan={() => setArTarget({ lat: selectedItem.lat, lng: selectedItem.lng, name: selectedItem.name })}
+              onArScan={() => setArTarget({ lat: selectedItem.lat, lng: selectedItem.lng, name: selectedItem.name, placeId: selectedItem.id })}
               rally={{ active: rallyIsHere(selectedItem), onPress: () => onCardRally(selectedItem) }}
             />
           </motion.div>

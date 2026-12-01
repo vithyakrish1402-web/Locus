@@ -6,14 +6,13 @@ import { AR_START } from './copy/permissions';
 import { useDeviceHeading } from './hooks/useDeviceHeading';
 import { calculateBearing, calculateDistanceMeters as calculateDistance, normalizeRotationDelta } from './utils/geoMath';
 import {
-  DEFAULT_BUILDING_HEIGHT_M,
   NO_ALIGNMENT,
-  PERSON_HEIGHT_M,
   applyAlignment,
   computeAlignment,
   effectiveHorizontalFov,
   loadAlignment,
   saveAlignment,
+  targetHeightM,
 } from './utils/landmarkAnchorEngine';
 import { buildArLandmarks } from './arLandmarks';
 import { findTargetBuilding } from './utils/arTags';
@@ -269,8 +268,10 @@ const ARCompass = ({ target, liveLocation: sharedLocation, speedMps = 0, squadMe
 
   // The Landmark Anchor Engine's inputs. Landmarks: the buildings (arLandmarks.js), squad
   // members with a fix (not this phone's user), and the destination, id 'target': anchored
-  // like its building when it is one, at chest height for a member, on the ground
-  // otherwise (a Rally Point, where the road ends). Ambient ones only when tags are on, and
+  // like its building when it is one (on its nearest wall, for an outlined one), at chest
+  // height for a member, on the ground for the meeting point (where its road ends; whether a
+  // road is drawn or not, so the tag never moves when the road comes or goes), and
+  // otherwise at UNKNOWN_PLACE_HEIGHT_M (targetHeightM). Ambient ones only when tags are on, and
   // not in focus mode (App's isArFocused: AR Scan aimed at a building), where the building
   // is the only tag until its tag is tapped (onLeaveFocus).
   const buildingLandmarks = useMemo(() => buildArLandmarks(buildings), [buildings]);
@@ -292,15 +293,18 @@ const ARCompass = ({ target, liveLocation: sharedLocation, speedMps = 0, squadMe
         name: target.name,
         lat: targetBuilding ? targetBuilding.lat : target.lat,
         lng: targetBuilding ? targetBuilding.lng : target.lng,
-        heightM: targetBuilding
-          ? (targetBuilding.heightM ?? DEFAULT_BUILDING_HEIGHT_M)
-          : (target.memberUid || target.memberId) ? PERSON_HEIGHT_M : 0,
+        heightM: targetHeightM({
+          building: targetBuilding,
+          member: Boolean(target.memberUid || target.memberId),
+          onGround: Boolean(meetingPoint && meetingPoint.lat === target.lat && meetingPoint.lng === target.lng),
+        }),
         anchorOffsetM: targetBuilding?.anchorOffsetM ?? null,
         footprint: targetBuilding?.footprint ?? null,
+        outline: targetBuilding?.outline ?? null,
       });
     }
     return list;
-  }, [buildingLandmarks, squadMembers, selfUid, target, showAmbient]);
+  }, [buildingLandmarks, squadMembers, selfUid, target, showAmbient, meetingPoint]);
   const engineLat = liveLocation?.lat;
   const engineLng = liveLocation?.lng;
   const enginePosition = useMemo(
