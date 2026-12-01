@@ -2,8 +2,8 @@
 //
 // One AR Scan label on its translucent plate (redesign AR Scan batch, piece 5).
 import React from 'react';
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import ARTag from '../src/components/ARTag.jsx';
 import { TAG_LABEL_HEIGHT_PX } from '../src/utils/landmarkAnchorEngine.js';
 
@@ -51,5 +51,30 @@ describe('a label', () => {
       expect(tag.outerHTML).not.toMatch(/red-|#EF4444|font-dot|bg-black/);
       cleanup();
     }
+  });
+});
+
+// AR Scan focus mode: the focused building's tag is the one thing in the tag layer that
+// takes a touch (tap it to see every tag again).
+describe('a pressable tag (focus mode)', () => {
+  it('is a button with its own name, taking touches, with a touch area wider than its plate', () => {
+    const onPress = vi.fn();
+    const tag = renderTag({ variant: 'target', onPress, pressLabel: 'Showing only TECH PARK. Show all places' });
+    expect(tag.tagName).toBe('BUTTON');
+    expect(screen.getByRole('button', { name: 'Showing only TECH PARK. Show all places' })).toBe(tag);
+    expect(tag.className).toContain('pointer-events-auto');
+    expect(tag.getAttribute('aria-hidden')).toBeNull();
+    const slop = plate(tag).querySelector('span.absolute');
+    expect(parseFloat(slop.style.inset)).toBeLessThanOrEqual(-10);
+    fireEvent.click(tag);
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('any other tag: not a button, takes no touch, hidden from screen readers', () => {
+    const tag = renderTag({ variant: 'target' });
+    expect(tag.tagName).toBe('DIV');
+    expect(tag.className).not.toContain('pointer-events-auto');
+    expect(tag.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

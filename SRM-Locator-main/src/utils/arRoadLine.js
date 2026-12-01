@@ -55,19 +55,45 @@ export const roadScreenYFor = (distance) =>
  * group member (they move, so there is no fixed route), the campus default (nothing is routed
  * to it), or the straight-line placeholder useWalkingRoute returns before a route arrives (a
  * straight ribbon through buildings).
+ *
+ * A third source (AR Scan focus mode): the building AR Scan is focused on, with its own
+ * route (`selectedPlace`, `selectedRoute`). It counts only when the first two don't lead
+ * where AR Scan is aimed, so with no building selected nothing above changes. App passes
+ * it only for a building that is neither your own destination nor the meeting point.
  * @param {object|null} arTarget  where AR Scan is aimed
  * @param {{ personalTarget?: object|null, personalRoute?: object|null,
- *   activeWaypoint?: object|null, walkingRoute?: object|null }} routes
+ *   activeWaypoint?: object|null, walkingRoute?: object|null,
+ *   selectedPlace?: object|null, selectedRoute?: object|null }} routes
  */
-export const arRoutePathFor = (arTarget, { personalTarget = null, personalRoute = null, activeWaypoint = null, walkingRoute = null } = {}) => {
+export const arRoutePathFor = (arTarget, { personalTarget = null, personalRoute = null, activeWaypoint = null, walkingRoute = null, selectedPlace = null, selectedRoute = null } = {}) => {
   if (!arTarget || arTarget.memberUid || arTarget.memberId) return null;
+  const aimedAt = (place) => Boolean(place) && arTarget.lat === place.lat && arTarget.lng === place.lng;
   const [destination, route] = personalTarget ? [personalTarget, personalRoute] : [activeWaypoint, walkingRoute];
-  if (!destination || !route) return null;
-  if (arTarget.lat !== destination.lat || arTarget.lng !== destination.lng) return null;
+  if (aimedAt(destination)) return route ? drawablePath(route) : null;
+  if (aimedAt(selectedPlace)) return selectedRoute ? drawablePath(selectedRoute) : null;
+  return null;
+};
+
+/**
+ * The building to look a route up for, as arRoutePathFor's third source, or null: AR Scan's
+ * target while it is focused on a building (`focused`, utils/arTags.js isArFocused), unless
+ * that building is your own destination or the meeting point. Their routes already lead
+ * there or, for the meeting point while you navigate elsewhere, deliberately don't; a
+ * lookup of its own would change that, so nothing changes for them.
+ */
+export const arSelectedPlaceFor = (arTarget, { focused = false, personalTarget = null, activeWaypoint = null } = {}) => {
+  if (!focused || !arTarget) return null;
+  const at = (place) => Boolean(place) && arTarget.lat === place.lat && arTarget.lng === place.lng;
+  return at(personalTarget) || at(activeWaypoint) ? null : arTarget;
+};
+
+// A route's path when AR Scan may draw it: a real route of two points or more. Not the
+// straight-line placeholder useWalkingRoute returns before a route arrives, and not the
+// offline campus route (routingProviders.js): straight lines between hand-placed points,
+// ending at a building's centre, it was drawn as a road straight through buildings. AR Scan
+// then shows distance and direction only, as it does with no route.
+const drawablePath = (route) => {
   if (!route.isRealRoute || !Array.isArray(route.path) || route.path.length < 2) return null;
-  // Not the offline campus route (routingProviders.js): straight lines between hand-placed points,
-  // ending at a building's centre, it was drawn as a road straight through buildings. AR Scan then
-  // shows distance and direction only, as it does with no route.
   if (route.fromCampusGraph) return null;
   return route.path;
 };

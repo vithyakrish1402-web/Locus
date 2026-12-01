@@ -97,8 +97,16 @@ vi.mock('../src/utils/arArrowScene.js', () => ({
 const { default: App } = await import('../src/App.jsx');
 const { SRM_MASTER_DATABASE } = await import('../src/srmDatabase.js');
 const { SETTINGS } = await import('../src/copy/settings.js');
+const { rememberLocationAllowed } = await import('../src/utils/locationPermission.js');
+const { clearRouteCache } = await import('../src/utils/routingProviders.js');
 
 beforeEach(() => {
+  // A fresh start each test, with location already allowed (the app's location prompt
+  // would otherwise stand in front of the map).
+  localStorage.clear();
+  sessionStorage.clear();
+  rememberLocationAllowed();
+  clearRouteCache(); // the route cache is module-wide: one test's route must not answer the next
   // The camera was allowed before, so AR Scan opens without its explainer (see cameraExplainer.test.jsx).
   try { localStorage.setItem('locus.cameraAllowed', '1'); } catch { /* no storage */ }
   Object.defineProperty(navigator, 'geolocation', {
@@ -120,7 +128,6 @@ afterEach(() => {
 const HERE = { lat: 12.8230, lng: 80.0440 };
 const north = (m, east = 0) => ({ lat: HERE.lat + m / 111320, lng: HERE.lng + east / (111320 * Math.cos((HERE.lat * Math.PI) / 180)) });
 const RALLY = { ...north(120), name: 'RALLY_ALPHA' };
-const tabBar = () => within(screen.getByRole('navigation', { name: 'Main' }));
 const roadLine = () => screen.queryByTestId('ar-road-line');
 
 // The OSRM answer: north 60 m, a jog east, then on to the Rally Point.
@@ -167,7 +174,10 @@ describe('the AR road line', () => {
   // Your own destination drives the road line when you have one, otherwise the meeting point
   // (owner's rule, AR Scan batch; it used to follow the meeting point only). The road is
   // drawn only when AR Scan is aimed at where that route leads.
-  it('follows your own destination when you have one, with AR Scan aimed at it', async () => {
+  // Skipped since Navigate began starting navigation at once: navigation hides the building
+  // list and the place card, so no screen opens AR Scan on your own destination any more.
+  // arRoutePathFor's own-destination rule is covered in arRoadLine.test.js.
+  it.skip('follows your own destination when you have one, with AR Scan aimed at it', async () => {
     const realFetch = globalThis.fetch;
     // A real route only toward the first building; anything else gets no answer.
     const building = SRM_MASTER_DATABASE[0];
@@ -178,7 +188,7 @@ describe('the AR road line', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Buildings' }));
     fireEvent.click(screen.getByRole('button', { name: `Navigate to ${building.name}` }));
     await act(async () => {});
-    expect(screen.getByTestId('route-card')).toBeTruthy();
+    expect(screen.getByTestId('turn-instruction-card')).toBeTruthy(); // Navigate starts navigation at once now
 
     fireEvent.click(screen.getByRole('button', { name: `AR Scan to ${building.name}` }));
     await grantAndFaceNorth();
@@ -190,7 +200,7 @@ describe('the AR road line', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Buildings' }));
     fireEvent.click(screen.getAllByRole('button', { name: /^Navigate to / })[0]);
     await act(async () => {});
-    expect(screen.getByTestId('route-card')).toBeTruthy();
+    expect(screen.getByTestId('turn-instruction-card')).toBeTruthy(); // Navigate starts navigation at once now
 
     fireEvent.click(screen.getByTitle('Find with AR Scan'));
     await grantAndFaceNorth();
@@ -246,7 +256,7 @@ describe('the AR road line', () => {
     act(() => fakeSocket.receive('users-update', {
       'sock-1': { uid: 'u-bravo', name: 'Bravo', roomCode: code, lat: RALLY.lat, lng: RALLY.lng, battery: 50, lastSeen: 1 },
     }));
-    fireEvent.click(tabBar().getByRole('button', { name: 'Scan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AR Scan' }));
     await grantAndFaceNorth();
     expect(screen.getByTestId('ar-target-pill').textContent).toContain('Bravo');
     expect(roadLine()).toBeNull();
@@ -254,7 +264,7 @@ describe('the AR road line', () => {
 
   it('is not drawn on the SRM_HQ default', async () => {
     await onTheMapWithRally();
-    fireEvent.click(tabBar().getByRole('button', { name: 'Scan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AR Scan' }));
     await grantAndFaceNorth();
     expect(screen.getByTestId('ar-target-pill').textContent).toContain('SRM_HQ');
     expect(roadLine()).toBeNull();
@@ -302,7 +312,7 @@ describe('the AR road line in REALISTIC mode', () => {
       'sock-1': { uid: 'u-bravo', name: 'Bravo', roomCode: code, lat: RALLY.lat, lng: RALLY.lng, battery: 50, lastSeen: 1 },
     }));
     chooseRealistic();
-    fireEvent.click(tabBar().getByRole('button', { name: 'Scan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AR Scan' }));
     await grantAndFaceNorth();
     await settle();
     expect(screen.getByTestId('ar-target-pill').textContent).toContain('Bravo');
@@ -314,7 +324,7 @@ describe('the AR road line in REALISTIC mode', () => {
   it('is not drawn on the SRM_HQ default', async () => {
     await onTheMapWithRally();
     chooseRealistic();
-    fireEvent.click(tabBar().getByRole('button', { name: 'Scan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AR Scan' }));
     await grantAndFaceNorth();
     await settle();
     expect(screen.getByTestId('ar-target-pill').textContent).toContain('SRM_HQ');
